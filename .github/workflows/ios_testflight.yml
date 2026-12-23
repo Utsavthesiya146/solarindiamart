@@ -131,7 +131,11 @@ jobs:
           echo "Using iOS build number: $BUILD_NUMBER"
           flutter build ios --config-only --release --no-codesign --build-number="$BUILD_NUMBER"
           cd ios
-          pod install --repo-update
+          if [ -f "Podfile" ]; then
+            pod install --repo-update
+          else
+            echo "No Podfile found (Flutter uses Swift Package Manager) — skipping pod install."
+          fi
 
       - name: Create ExportOptions.plist
         run: |
