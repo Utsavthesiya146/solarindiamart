@@ -167,6 +167,51 @@ jobs:
           </plist>
           EOF
 
+      - name: Configure manual signing on Runner target only
+        run: |
+          python3 - <<'PY'
+          import os, re
+          pbx = "ios/Runner.xcodeproj/project.pbxproj"
+          with open(pbx, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          pp_name = os.environ["PP_NAME"]
+          pp_uuid = os.environ["PP_UUID"]
+          pp_team = os.environ["PP_TEAM"]
+
+          # Update only Runner build settings (never Swift Package targets)
+          def patch_block(m):
+              block = m.group(0)
+              if "PRODUCT_BUNDLE_IDENTIFIER = com.solarindiamart.app;" not in block:
+                  return block
+              for key in [
+                  r'\s*CODE_SIGN_STYLE = [^;]+;',
+                  r'\s*CODE_SIGN_IDENTITY = [^;]+;',
+                  r'\s*"CODE_SIGN_IDENTITY\[sdk=iphoneos\*\]" = [^;]+;',
+                  r'\s*DEVELOPMENT_TEAM = [^;]+;',
+                  r'\s*PROVISIONING_PROFILE_SPECIFIER = [^;]+;',
+                  r'\s*PROVISIONING_PROFILE = [^;]+;',
+              ]:
+                  block = re.sub(key, '', block)
+              inject = (
+                  '\n\t\t\t\tCODE_SIGN_STYLE = Manual;'
+                  '\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
+                  '\n\t\t\t\t"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";'
+                  f'\n\t\t\t\tDEVELOPMENT_TEAM = {pp_team};'
+                  f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{pp_name}";'
+                  f'\n\t\t\t\tPROVISIONING_PROFILE = "{pp_uuid}";'
+              )
+              return block.replace(
+                  'PRODUCT_BUNDLE_IDENTIFIER = com.solarindiamart.app;',
+                  'PRODUCT_BUNDLE_IDENTIFIER = com.solarindiamart.app;' + inject,
+              )
+
+          new_text = re.sub(r'buildSettings = \{[^}]*\};', patch_block, text, flags=re.S)
+          with open(pbx, "w", encoding="utf-8") as f:
+              f.write(new_text)
+          print("Patched Runner signing settings successfully.")
+          PY
+
       - name: Archive iOS app with manual signing (.p12 + .mobileprovision)
         run: |
           xcodebuild archive \
@@ -175,11 +220,6 @@ jobs:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-            CODE_SIGN_STYLE=Manual \
-            DEVELOPMENT_TEAM="$PP_TEAM" \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="$PP_NAME" \
-            PROVISIONING_PROFILE="$PP_UUID" \
             FLUTTER_BUILD_NUMBER="$BUILD_NUMBER" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
